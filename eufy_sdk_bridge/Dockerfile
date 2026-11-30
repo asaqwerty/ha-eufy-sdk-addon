@@ -25,6 +25,14 @@ RUN cd /app && npm install --no-save --omit=dev --no-audit --no-fund "@mega-yfue
 COPY patch-video-lock.mjs /patch-video-lock.mjs
 RUN node /patch-video-lock.mjs "$(node -e "process.stdout.write(require.resolve('@mega-yfue/eufy-sdk'))")"
 
+# asaqwerty fork: live AUDIO passthrough. The stock bridge serves video only; these overrides add an
+# /audio/<sn> endpoint and a second go2rtc source so the doorbell's audio is combined into the stream.
+# Full-file overrides of two bridge files + one new file, based on the pinned bridge 0.7.2 source — keep in
+# sync if BUILD_FROM is raised. The overrides fail fast at startup if the bridge API they rely on changed.
+COPY bridge-overrides/server.mjs /app/server.mjs
+COPY bridge-overrides/go2rtc-config.mjs /app/go2rtc-config.mjs
+COPY bridge-overrides/src/audio-route.mjs /app/src/audio-route.mjs
+
 COPY run.sh /run.sh
 RUN chmod +x /run.sh
 

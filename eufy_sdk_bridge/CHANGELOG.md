@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.2-t8530lock3 (asaqwerty fork)
+
+- **Live audio passthrough for the doorbell stream.** The stock bridge serves video only; this adds an
+  `/audio/<sn>` endpoint and a second go2rtc source so the camera's audio (AAC-LC → Opus for WebRTC) is
+  combined into the same stream. It reuses the existing live session (SDK "one pull, many consumers"), so
+  no second P2P pull, and the video path is unchanged. G.711/AAC-ELD are logged but not yet forwarded.
+  Delivered as full-file overrides of two bridge files + one new file (based on pinned bridge 0.7.2).
+
 ## 0.8.2-t8530lock2 (asaqwerty fork)
 
 - **T8530 Video Smart Lock lock/unlock now works through a T8021 Wi-Fi bridge** (no HomeBase 3). Three
