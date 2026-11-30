@@ -1,6 +1,6 @@
 # https://developers.home-assistant.io/docs/add-ons/configuration#add-on-configuration
 name: eufy-sdk bridge (T8530 lock fork)
-version: "0.8.2-t8530media1"
+version: "0.8.2-t8530media2"
 slug: eufy_sdk_bridge_t8530
 description: ha-eufy-sdk bridge with T8530 actuation un-gated from HomeBase-3-only (asaqwerty fork).
 url: "https://github.com/asaqwerty/ha-eufy-sdk-addon/tree/main/eufy_sdk_bridge"

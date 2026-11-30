@@ -60,6 +60,7 @@ if (src.includes(MARK)) {
       `  ]);${ws1}` +
       `  this.seqNumber = this.seqNumber + 1 & 65535;${ws1}` +
       `  this.send(this.connectAddress, RequestMessageType.DATA, data);${ws1}` +
+      `  console.log(\`[t8021-media] \${this.cfg.stationSn} ch\${channel} start sent (clear 1003 + RSA modulus) t=\${Date.now()}\`);${ws1}` +
       `  return;${ws1}` +
       `}${ws2}const key = this.connectAddress && this.level2Key ? this.attachedStartKey(channel) : void 0;`,
   );
@@ -75,7 +76,8 @@ if (src.includes(MARK)) {
       `  buildRawCommandPayload(encryptP2PData(paddingP2PData(body), this.level2EcbKey), channel, 2)${ws1}` +
       `]);${ws1}` +
       `this.seqNumber = this.seqNumber + 1 & 65535;${ws1}` +
-      `this.send(this.connectAddress, RequestMessageType.DATA, data);${ws2}` +
+      `this.send(this.connectAddress, RequestMessageType.DATA, data);${ws1}` +
+      `console.log(\`[t8021-media] \${this.cfg.stationSn} ch\${channel} stop sent (1004, set-payload key) t=\${Date.now()}\`);${ws2}` +
       `} else if (!${flag} &&`,
   );
 
@@ -83,6 +85,22 @@ if (src.includes(MARK)) {
   const ROUTER = /(async sharedLiveSourceFor\(sn, opts = \{\}, continuous = false\) \{\s*const \{[^}]*\} = await this\.resolveSession\(sn, \{\s*waitLevel2: "soft",\s*requireLevel2ForAttached: true,)/;
   once(ROUTER, "sharedLiveSourceFor session resolution");
   src = src.replace(ROUTER, `$1 level2Sender: "set-payload",`);
+
+  // EDIT 4 — trace (low volume): each keyframe that changes the stream's codec on a set-payload-key-only session,
+  // with the frame header's stream type, fps and geometry. The T8530 was measured switching HEVC -> H.264 about one
+  // second into a stream; this names what triggers it.
+  const CODEC = /this\.lastCodec = sniffAnnexbCodec\(unit\.data\) \?\? this\.lastCodec;/;
+  once(CODEC, "keyframe codec sniff");
+  src = src.replace(
+    CODEC,
+    (m) =>
+      `${m} if (this.t8021Codec !== this.lastCodec && this.session.level2EcbKey && !this.session.level2Key) {` +
+      ` const h = f.data; console.log(\`[t8021-media] \${this.session.cfg?.stationSn} ch\${this.channel} keyframe codec ` +
+      `\${this.t8021Codec ?? "-"} -> \${this.lastCodec}` +
+      ` (hdr streamType=\${h.length > 13 ? h[5] : "?"} fps=\${h.length > 13 ? h.readUInt16LE(8) : "?"}` +
+      ` \${h.length > 13 ? h.readUInt16LE(10) + "x" + h.readUInt16LE(12) : "?"}) t=\${Date.now()}\`);` +
+      ` this.t8021Codec = this.lastCodec; }`,
+  );
 
   // Every identifier the injected code names must be a top-level binding in the bundle.
   for (const name of [
