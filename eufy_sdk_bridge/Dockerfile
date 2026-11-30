@@ -40,6 +40,15 @@ RUN node /patch-media-start.mjs "$(node -e "process.stdout.write(require.resolve
 COPY patch-doorbell.mjs /patch-doorbell.mjs
 RUN node /patch-doorbell.mjs "$(node -e "process.stdout.write(require.resolve('@mega-yfue/eufy-sdk'))")"
 
+# asaqwerty fork: live LOCK STATUS read through the T8021. The cloud's last-known lock state is stale for a
+# T8021-bridged T8530 and the FCM lockState push is lossy, so the lock showed the wrong state after a bridge
+# restart. STATUS (1955) is sealed/decoded with the AES-128-ECB set-payload key (no GCM session key the T8021
+# never gives), and the SDK now reads it on startup and after each poll so the state self-heals. Fail-loud +
+# offline self-checked; firmware acceptance of the explicit query is verified live on deploy. See
+# patch-lock-status.mjs and plans/eufy-lock-status-research.md.
+COPY patch-lock-status.mjs /patch-lock-status.mjs
+RUN node /patch-lock-status.mjs "$(node -e "process.stdout.write(require.resolve('@mega-yfue/eufy-sdk'))")"
+
 # asaqwerty fork: the T8530 answers the first media start with H.265 and the SDK's warm-up re-issue with H.264
 # (~0.4 s later, then H.264 for good). go2rtc's ffmpeg #video=copy cannot follow a codec switch, so /stream's
 # live() egress starts on the H.264 keyframe and ends cleanly on any later switch. Full-file override of the

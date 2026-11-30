@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.6-lockstatus1 (asaqwerty fork)
+
+- **Live lock status through the T8021 (candidate).** The cloud's last-known lock state is stale for a
+  T8021-bridged T8530 and the FCM `lockState` push is lossy, so the lock could show the wrong state after a
+  bridge restart. This routes the lock STATUS query (1955) under the AES-128-ECB set-payload key — the key the
+  T8021 gives, no GCM session key — decodes the 1351/1955 report with it, and reads status on startup and
+  after each poll so the state self-heals. Read-only: a refused/timed-out query reports an error and never
+  invents a lock/unlock. `patch-lock-status.mjs` (fail-loud, offline self-checked). Firmware acceptance of the
+  explicit query is verified on live deploy. Research: `plans/eufy-lock-status-research.md`.
+
 ## 0.8.5-doorbell1 (asaqwerty fork)
 
 - **Doorbell ring for the T8530.** Bind the video lock's doorbell button to Home Assistant's Doorbell `ring`
