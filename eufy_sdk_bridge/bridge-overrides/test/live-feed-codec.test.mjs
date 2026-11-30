@@ -85,3 +85,25 @@ test("a consumer stop after a codec-change end does not push past EOF", async ()
   consumer.emit("stop");
   await ended;
 });
+
+// Replaces upstream's "openReadable is still preferred when the SDK offers it" (stream-live-fallback.test.mjs),
+// which this override deliberately reverses: only live() carries each frame's codec.
+test("liveFeedOpener prefers live() (gated) over openReadable when both are offered", async () => {
+  const { liveFeedOpener } = await import("../src/live-feed.mjs");
+  let readables = 0;
+  const consumer = new FakeConsumer();
+  const open = liveFeedOpener({ live: async () => consumer, openReadable: async () => (readables++, null) });
+  const r = await open();
+  const { chunks } = drain(r);
+  consumer.key("h264", "K");
+  await new Promise((res) => setImmediate(res));
+  assert.deepEqual(chunks, ["K"]);
+  assert.equal(readables, 0);
+});
+
+test("liveFeedOpener falls back to openReadable without live()", async () => {
+  const { liveFeedOpener } = await import("../src/live-feed.mjs");
+  const feed = { tag: "readable" };
+  assert.equal(await liveFeedOpener({ openReadable: async () => feed })(), feed);
+  assert.equal(liveFeedOpener({}), undefined);
+});

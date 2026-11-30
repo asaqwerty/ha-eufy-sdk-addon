@@ -22,11 +22,14 @@ export const PREFER_H264_WAIT_MS = 2500;
 
 /**
  * The function that opens this camera's live feed, or undefined when it has no live video at all.
- * Prefers the SDK's `openReadable`; falls back to `live()`.
+ *
+ * asaqwerty fork: prefers `live()` wrapped by {@link readableFromLive}, falling back to the SDK's
+ * `openReadable`. Both attach to the same shared live source with the same options (eufy-sdk 0.6.0 also offers
+ * the T8530 `openReadable`), but only `live()` hands over each frame's codec, which the single-codec gate needs.
  */
 export function liveFeedOpener(cam) {
-  if (cam?.openReadable) return (opts) => cam.openReadable(opts);
   if (cam?.live) return async (opts) => readableFromLive(await cam.live(opts));
+  if (cam?.openReadable) return (opts) => cam.openReadable(opts);
   return undefined;
 }
 
