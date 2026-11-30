@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.5-doorbell1 (asaqwerty fork)
+
+- **Doorbell ring for the T8530.** Bind the video lock's doorbell button to Home Assistant's Doorbell `ring`
+  event (plus an auto-off "Ringing" binary_sensor). The SDK's doorbell capability already maps the ring push
+  (`PRESS_DOORBELL` 3103 → `doorbellPress`) but only binds to real doorbell types, so a video lock never got
+  it. `patch-doorbell.mjs` marks a video smart lock as an "untried doorbell" (ring event only — every doorbell
+  write stays gated off) and matches it in the capability detection. Fail-loud with a behavioural self-check
+  (a video lock must classify as a doorbell). No automations are added. See FORK.md.
+
 ## 0.8.2-t8530lock4 (asaqwerty fork)
 
 - **Reverted the audio passthrough from the shipped build** (kept on branch `audio/wip-session-key`).

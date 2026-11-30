@@ -31,6 +31,15 @@ RUN node /patch-video-lock.mjs "$(node -e "process.stdout.write(require.resolve(
 COPY patch-media-start.mjs /patch-media-start.mjs
 RUN node /patch-media-start.mjs "$(node -e "process.stdout.write(require.resolve('@mega-yfue/eufy-sdk'))")"
 
+# asaqwerty fork: bind the T8530 video lock's doorbell RING event. The SDK's doorbell capability already maps
+# the ring push (PRESS_DOORBELL 3103 -> "doorbellPress"), but only binds to real doorbell types; a video lock
+# never gets it, so the eufy_sdk integration makes no Doorbell event / "Ringing" binary_sensor. This marks a
+# video smart lock as an "untried doorbell" (ring event only, every doorbell WRITE stays gated) and matches it
+# in the capability detection. Fails the build if an anchor moved, and self-checks that a video lock now
+# classifies as a doorbell. See patch-doorbell.mjs.
+COPY patch-doorbell.mjs /patch-doorbell.mjs
+RUN node /patch-doorbell.mjs "$(node -e "process.stdout.write(require.resolve('@mega-yfue/eufy-sdk'))")"
+
 # asaqwerty fork: the T8530 answers the first media start with H.265 and the SDK's warm-up re-issue with H.264
 # (~0.4 s later, then H.264 for good). go2rtc's ffmpeg #video=copy cannot follow a codec switch, so /stream's
 # live() egress starts on the H.264 keyframe and ends cleanly on any later switch. Full-file override of the

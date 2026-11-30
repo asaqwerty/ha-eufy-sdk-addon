@@ -77,6 +77,28 @@ consumer, so the shared pull and the audio consumer survive. Verified live: the 
 (`[audio] … first audio frame codec=aac-lc`), ~20 KB in 12 s, and go2rtc's RTSP output HA reads carries two
 tracks — `h264` video + `opus` audio.
 
+## Doorbell ring through the T8021 (add-on 0.8.5-doorbell1)
+
+The T8530 has a doorbell button, and its press arrives as the same FCM push the SDK's doorbell capability
+already maps (`DoorbellPushEvent.PRESS_DOORBELL` 3103 → `doorbellPress`). But that capability only **binds**
+to a device whose `detection` matches a real doorbell type (or a product carrying `notification_ring_onoff`),
+and a T8530 (deviceType 55, codec `lock`) is neither — so the SDK never gave it the `doorbell` capability, the
+bridge never reported it, and the `eufy_sdk` integration (which gates both the Doorbell **event** entity and
+the "Ringing" binary_sensor on that capability) created neither.
+
+10. **Video lock → doorbell ring** (`patch-doorbell.mjs`, fail-loud, self-checked). Two anchored edits to the
+    bundled SDK: mark a video smart lock as an "untried doorbell" (`isUntriedDoorbell`), so `writable` keeps
+    **every** doorbell write — quick-response, chime switches, ringtone, WDR, video-quality — gated OFF, and
+    extend the doorbell capability's `detection` to match a video smart lock so the capability binds. Only the
+    inbound **ring event** binds; no untested write is exposed. The patch self-checks that the SDK's exported
+    `detectCapabilities({deviceType:55}, "lock")` now reports `doorbell`. HomeBase-paired and real battery
+    doorbells are untouched (`isVideoSmartLock` is false for them).
+
+Result: the T8530 now reports the `doorbell` capability, so the integration creates `event.<name>_doorbell`
+(fires HA's standard `ring`) and the auto-off "Ringing" `binary_sensor`. The ring arrives over the add-on's
+own FCM push registration; a live press is the end-to-end confirmation (and note a ring push may be delivered
+to only one registered client, so a legacy `eufy_security` login on the same account can shadow it).
+
 ## What it does NOT change
 
 - **Live lock status.** Reading the T8530's state needs the full session key (sender `"every"`), which the
@@ -92,8 +114,10 @@ tracks — `h264` video + `opus` audio.
   lock/unlock of the real door before trusting it in automations.
 - The signed-in account must carry the lock's **admin identity** (`admin_user_id` / `short_user_id` /
   account name) and be able to fetch the station cipher key from the cloud.
-- **Audio** now works (AAC-LC → Opus; see the live-audio section). The **doorbell-ring** binding for the
-  T8530 is still unconfirmed.
+- **Audio** now works (AAC-LC → Opus; see the live-audio section).
+- **Doorbell ring** now binds the T8530's press to HA's Doorbell `ring` event + a "Ringing" binary_sensor
+  (see the doorbell-ring section). The code path is verified (capability + self-check); a live button press is
+  the final confirmation, and a legacy `eufy_security` login on the same account may shadow the ring push.
 
 ## Install
 
