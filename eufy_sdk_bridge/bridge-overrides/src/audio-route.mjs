@@ -51,8 +51,14 @@ export function createAudioHandler(ctx) {
       let logged = false;
       consumer.on("audio", (frame) => {
         if (!logged) {
-          console.log(`[audio] ${sn} first audio frame codec=${frame?.codec} (${frame?.data?.length ?? 0}B)`);
           logged = true;
+          // Quiet in normal operation; the per-stream codec line is behind BRIDGE_DEBUG. But if a device
+          // sends a codec we do not forward (aac-eld / g711a), say so once un-gated — that is the only
+          // signal that a stream has silent audio, and it is actionable, not noise.
+          if (process.env.BRIDGE_DEBUG)
+            console.log(`[audio] ${sn} first audio frame codec=${frame?.codec} (${frame?.data?.length ?? 0}B)`);
+          else if (frame?.codec && frame.codec !== "aac-lc")
+            console.log(`[audio] ${sn} codec ${frame.codec} not forwarded (only aac-lc) — this stream has no audio`);
         }
         if (closed) return;
         if (frame?.codec === "aac-lc" && frame.data?.length) {
