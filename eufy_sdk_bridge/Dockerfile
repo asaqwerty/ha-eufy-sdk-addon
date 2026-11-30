@@ -10,6 +10,14 @@ FROM ${BUILD_FROM}
 # Supervisor discovery with the effective add-on network mapping.
 RUN apk add --no-cache curl jq
 
+# DEBUG (cipher-38 investigation): the stable bridge pins eufy-sdk 0.5.0, whose level-2 key negotiation
+# does NOT pick the cipher key by the gateway-info header version. v0.6.0 added exactly that
+# (#650 "pick the level-2 cipher key by the gateway info's header version"), which is the step that fails
+# for the T8021's cipher_id 38. Overlay 0.6.0 to see whether the key now derives (watch the level2-* trace).
+# Remove this block to return to the pinned SDK.
+RUN cd /app && npm install --no-save --omit=dev --no-audit --no-fund "@mega-yfue/eufy-sdk@0.6.0" \
+ && node -e "console.log('[debug] eufy-sdk now', require('/app/node_modules/@mega-yfue/eufy-sdk/package.json').version)"
+
 # asaqwerty fork: un-gate T8530 video-lock actuation so it works through the T8021 Wi-Fi bridge, not only a
 # HomeBase 3. The patch edits the bridge image's bundled eufy-sdk and FAILS THE BUILD if the upstream gate
 # it targets has moved, so the change can never be silently lost on an upstream bump. See patch-video-lock.mjs.
