@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.2-t8530lock4 (asaqwerty fork)
+
+- **Reverted the audio passthrough from the shipped build** (kept on branch `audio/wip-session-key`).
+  First attempt hit the same level-2 session-key wall as the lock status: `cam.live()` (the audio source)
+  fails for a T8021-bridged T8530, while `cam.openReadable()` (video) works at level-1. Audio needs more
+  SDK work to take the level-1 path; until then it's off the shipped build so a non-working go2rtc source
+  can't affect the working video. Lock control + video unchanged.
+
 ## 0.8.2-t8530lock3 (asaqwerty fork)
 
 - **Live audio passthrough for the doorbell stream.** The stock bridge serves video only; this adds an
