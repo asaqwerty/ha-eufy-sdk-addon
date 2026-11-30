@@ -34,6 +34,28 @@ tests, passes with them). At image-build time they are applied to the bundled SD
 `eufy_sdk_bridge/patch-video-lock.mjs`, which **fails the build** if either target has moved — the fix can
 never be silently lost on an upstream bump.
 
+## Live video through the T8021 (branch `media/level1-start`, add-on 0.8.2-t8530media4, verified live)
+
+Upstream treats the T8530 as a station-attached camera (parent T8021 != its serial), whose media start is the
+level-2 1350/cmd-1003 envelope needing the AES-256-GCM key the T8021 never gives. `/stream` therefore failed with
+`StationKeyUnavailableError` before sending anything. Three more pieces:
+
+4. **Media start without the GCM key** (`patch-media-start.mjs`, source + tests in `eufy-sdk-media-start.patch`).
+   On an attached start where only the ECB set-payload key is held, send what eufy-security-client sends a
+   Wi-Fi video lock: the direct `CMD_START_REALTIME_MEDIA` (1003) int command **in the clear**
+   (`u32 channel ‖ RSA modulus hex`). The stop is the 1004 int command sealed under the ECB key (enc type 2).
+   `sharedLiveSourceFor` resolves with `level2Sender: "set-payload"`. Keyframes carry their media key RSA-wrapped
+   for that modulus, which the SDK already unwraps, so no session key is needed for media. Stations holding the
+   GCM key are unaffected.
+5. **One codec per `/stream`** (`bridge-overrides/src/live-feed.mjs`). The T8530 answers the first start with
+   H.265 (header stream type 2) and the SDK's warm-up re-issue (2 s later) with H.264 (stream type 1) ~0.4 s after
+   that, then stays on H.264. go2rtc's ffmpeg `#video=copy` cannot follow the switch, so the egress waits up to
+   2.5 s past a non-H.264 keyframe for an H.264 one and ends cleanly on any later codec change.
+6. **`/stream` uses `live()`** (which carries each frame's codec) rather than the SDK's `openReadable`.
+
+Verified: raw `/stream` serves decodable Annex-B (a clean frame of the porch), and go2rtc's RTSP output plays
+H.264 High at 15 fps (180 frames / 12 s). `[t8021-media]` log lines trace each start/stop and codec change.
+
 ## What it does NOT change
 
 - **Live lock status.** Reading the T8530's state needs the full session key (sender `"every"`), which the
@@ -49,7 +71,7 @@ never be silently lost on an upstream bump.
   lock/unlock of the real door before trusting it in automations.
 - The signed-in account must carry the lock's **admin identity** (`admin_user_id` / `short_user_id` /
   account name) and be able to fetch the station cipher key from the cloud.
-- **Audio** is still absent in the live stream (upstream issue #198); the **doorbell-ring** binding for the
+- **Audio**: the bridge still drops it (upstream #198); the media start that blocked `audio/wip-session-key` now works, so that branch can be revisited; the **doorbell-ring** binding for the
   T8530 is unconfirmed.
 
 ## Install
