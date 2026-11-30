@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.7-classiclock1 (asaqwerty fork)
+
+- **Classic Wi-Fi lock (T8520) reported status.** The status-to-property decoder only accepted video locks
+  (T8530), so a classic Wi-Fi lock's `1351/1955` report never updated param 6000 — its
+  `binary_sensor.*_locked` lagged the (optimistic) lock entity. This accepts a settled, successful report
+  (`slState` 3/4, `code:0`) from a **registry-resolved** classic Wi-Fi lock (the serial is threaded into the
+  decode signal so a frame can't spoof identity) and routes it through the existing property-announce path, so
+  both the lock and the binary_sensor update. Reported-state only: no change to actuation, the lock's
+  optimistic overlay, or the T8530 startup/poll worker. `patch-lock-status-classic.mjs` (fail-loud, offline
+  self-checked). Research: `plans/eufy-garage-sensor-lag.md`.
+
 ## 0.8.6-lockstatus1 (asaqwerty fork)
 
 - **Live lock status through the T8021 (candidate).** The cloud's last-known lock state is stale for a

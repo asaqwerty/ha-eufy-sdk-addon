@@ -49,6 +49,15 @@ RUN node /patch-doorbell.mjs "$(node -e "process.stdout.write(require.resolve('@
 COPY patch-lock-status.mjs /patch-lock-status.mjs
 RUN node /patch-lock-status.mjs "$(node -e "process.stdout.write(require.resolve('@mega-yfue/eufy-sdk'))")"
 
+# asaqwerty fork: decode the CLASSIC Wi-Fi lock (T8520 garage) status report into param 6000. The SDK only
+# decoded video-lock (T8530) status into the property, so the garage's binary_sensor.*_locked lagged the lock
+# entity's optimistic state. This accepts a SETTLED 1351/1955 report from a registry-resolved classic Wi-Fi
+# lock (serial threaded into the decode signal so it can't be spoofed by a frame). Reported-state only — no
+# actuation / optimistic / startup-worker change. Fail-loud + offline self-checked. See
+# patch-lock-status-classic.mjs and plans/eufy-garage-sensor-lag.md.
+COPY patch-lock-status-classic.mjs /patch-lock-status-classic.mjs
+RUN node /patch-lock-status-classic.mjs "$(node -e "process.stdout.write(require.resolve('@mega-yfue/eufy-sdk'))")"
+
 # asaqwerty fork: the T8530 answers the first media start with H.265 and the SDK's warm-up re-issue with H.264
 # (~0.4 s later, then H.264 for good). go2rtc's ffmpeg #video=copy cannot follow a codec switch, so /stream's
 # live() egress starts on the H.264 keyframe and ends cleanly on any later switch. Full-file override of the
