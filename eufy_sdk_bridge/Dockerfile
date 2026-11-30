@@ -31,6 +31,12 @@ RUN node /patch-video-lock.mjs "$(node -e "process.stdout.write(require.resolve(
 COPY patch-media-start.mjs /patch-media-start.mjs
 RUN node /patch-media-start.mjs "$(node -e "process.stdout.write(require.resolve('@mega-yfue/eufy-sdk'))")"
 
+# asaqwerty fork: the T8530 answers the first media start with H.265 and the SDK's warm-up re-issue with H.264
+# (~0.4 s later, then H.264 for good). go2rtc's ffmpeg #video=copy cannot follow a codec switch, so /stream's
+# live() egress starts on the H.264 keyframe and ends cleanly on any later switch. Full-file override of the
+# pinned bridge 0.7.2 src/live-feed.mjs; tests in bridge-overrides/test. Keep in sync if BUILD_FROM is raised.
+COPY bridge-overrides/src/live-feed.mjs /app/src/live-feed.mjs
+
 COPY run.sh /run.sh
 RUN chmod +x /run.sh
 
