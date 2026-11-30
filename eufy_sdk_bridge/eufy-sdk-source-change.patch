@@ -1,0 +1,59 @@
+diff --git a/src/model/capabilities/__tests__/video-lock.spec.ts b/src/model/capabilities/__tests__/video-lock.spec.ts
+index 2c64bac..6cb6f65 100644
+--- a/src/model/capabilities/__tests__/video-lock.spec.ts
++++ b/src/model/capabilities/__tests__/video-lock.spec.ts
+@@ -45,15 +45,30 @@ describe("native video lock", () => {
+       },
+     ]);
+   });
+-  it.each([undefined, "T8021P0000000000", "T8530P0000000000"])(
+-    "withholds native actuation on an unverified station %s",
++  it("withholds native actuation on a station-less video lock", async () => {
++    const context = { ...ctx, stationSerial: undefined };
++    const { acts, sent } = bind<LockActions>("lock", context);
++    for (const action of ["lock", "unlock"] as const) {
++      expect(acts[action]).toBeUndefined();
++    }
++    expect(sent).toEqual([]);
++  });
++  // asaqwerty fork: a T8530 bridged by any station (e.g. the T8021 Wi-Fi bridge, not only a HomeBase 3)
++  // exposes actuation and sends the native intent, matching the Eufy app's un-gated startOnOffLock.
++  it.each(["T8021P0000000000", "T8030P0000000000", "T8530P0000000000"])(
++    "actuates a video lock attached to station %s",
+     async (stationSerial) => {
+-      const context = { ...ctx, stationSerial };
+-      const { acts, sent } = bind<LockActions>("lock", context);
+-      for (const action of ["lock", "unlock"] as const) {
+-        expect(acts[action]).toBeUndefined();
+-      }
+-      expect(sent).toEqual([]);
++      const { acts, sent } = bind<LockActions>("lock", { ...ctx, stationSerial });
++      await acts.lock!();
++      expect(sent).toEqual([
++        {
++          kind: "set-payload",
++          cmd: 1961,
++          channel: ctx.channel,
++          mValue3: 0,
++          payload: { shortUserId: "0001", slOperation: 1, userId: ctx.adminUserId, userName: ctx.accountName },
++        },
++      ]);
+     },
+   );
+   it("refuses missing accountName before sending", async () => {
+diff --git a/src/model/capabilities/lock.ts b/src/model/capabilities/lock.ts
+index 6bb3e76..d23ff88 100644
+--- a/src/model/capabilities/lock.ts
++++ b/src/model/capabilities/lock.ts
+@@ -143,7 +143,10 @@ const overP2p = (ctx: AvailabilityContext): boolean =>
+  */
+ function actuationAvailable(ctx: CommandContext, engage: boolean): boolean {
+   if (isSmartDrop(ctx)) return !engage && ctx.stationSerial === undefined;
+-  return !isVideoSmartLock(ctx) || ctx.stationSerial?.startsWith("T8030") === true;
++  // asaqwerty fork: the Eufy app's own startOnOffLock sends the actuate frame with no station-type
++  // check (confirmed in the 6.1.40 app bundle), so a T8530 reports and actuates through any station,
++  // including the T8021 Wi-Fi bridge — not only a HomeBase 3 (T8030). Require a station, not its model.
++  return !isVideoSmartLock(ctx) || ctx.stationSerial !== undefined;
+ }
+ 
+ /** Live status read; unknown states remain unknown and device refusals reject. */

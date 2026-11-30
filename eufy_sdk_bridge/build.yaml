@@ -6,4 +6,4 @@ build_from:
   aarch64: ghcr.io/mega-yfue/ha-eufy-sdk-bridge:0.7.2
   amd64: ghcr.io/mega-yfue/ha-eufy-sdk-bridge:0.7.2
 labels:
-  org.opencontainers.image.source: "https://github.com/mega-yfue/ha-eufy-sdk-addon"
+  org.opencontainers.image.source: "https://github.com/asaqwerty/ha-eufy-sdk-addon"

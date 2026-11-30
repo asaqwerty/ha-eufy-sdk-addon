@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.2-t8530lock1 (asaqwerty fork)
+
+- **T8530 Video Smart Lock can now be locked/unlocked when bridged by a T8021 Wi-Fi bridge**, not only when
+  attached to a HomeBase 3. Upstream eufy-sdk gates the actuate frame to stations whose serial starts
+  `T8030`; the Eufy app sends it with no such check (confirmed in the 6.1.40 app bundle). The add-on now
+  builds locally and patches the bundled SDK's `actuationAvailable` gate at image-build time (see
+  `patch-video-lock.mjs` and `eufy-sdk-source-change.patch`). The camera recording-download gate keeps its
+  HomeBase-3 check — a T8530's recordings really do live on the station.
+- Caveat: actuation resolves after SENDING, not on confirmed movement. Confirm with one supervised physical
+  lock/unlock before relying on it. Requires the signed-in account to carry admin identity for the lock.
+- Packaging: `image:` removed (Supervisor builds locally from the Dockerfile `FROM` the upstream bridge
+  image); the unpatched `eufy_sdk_bridge_dev` add-on and the image-publishing workflows were removed.
+
 ## 0.8.2
 
 - Built on **bridge 0.7.2**. Headline fix:

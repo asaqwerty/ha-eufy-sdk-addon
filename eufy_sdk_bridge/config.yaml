@@ -1,13 +1,12 @@
 # https://developers.home-assistant.io/docs/add-ons/configuration#add-on-configuration
-name: eufy-sdk bridge
-version: "0.8.2"
-slug: eufy_sdk_bridge
-description: Runs the ha-eufy-sdk bridge (WS control + HTTP video + go2rtc) for the eufy-sdk HACS integration.
-url: "https://github.com/mega-yfue/ha-eufy-sdk-addon/tree/main/eufy_sdk_bridge"
-# Supervisor pulls this prebuilt image (published by the Builder workflow on a GitHub Release).
-# Both the builder and Supervisor prepend the arch automatically, so DON'T put {arch} here —
-# the published images are ghcr.io/mega-yfue/{amd64,aarch64}-addon-eufy-sdk-bridge.
-image: "ghcr.io/mega-yfue/addon-eufy-sdk-bridge"
+name: eufy-sdk bridge (T8530 lock fork)
+version: "0.8.2-t8530lock1"
+slug: eufy_sdk_bridge_t8530
+description: ha-eufy-sdk bridge with T8530 actuation un-gated from HomeBase-3-only (asaqwerty fork).
+url: "https://github.com/asaqwerty/ha-eufy-sdk-addon/tree/main/eufy_sdk_bridge"
+# No `image:` key on purpose: Supervisor builds this add-on LOCALLY from its Dockerfile (FROM the upstream
+# bridge image in build.yaml, plus the patch layer). That is what applies the T8530 actuation fix; a
+# prebuilt image would not carry it.
 # Keep in sync with what the bridge publishes: amd64 + arm64 only (node:24-alpine has no armv7 base).
 arch:
   - aarch64
