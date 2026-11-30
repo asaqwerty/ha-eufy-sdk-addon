@@ -37,6 +37,16 @@ RUN node /patch-media-start.mjs "$(node -e "process.stdout.write(require.resolve
 # pinned bridge 0.7.2 src/live-feed.mjs; tests in bridge-overrides/test. Keep in sync if BUILD_FROM is raised.
 COPY bridge-overrides/src/live-feed.mjs /app/src/live-feed.mjs
 
+# asaqwerty fork: live AUDIO passthrough. The stock bridge serves video only (go2rtc #video=copy) and drops
+# the SDK's decoded audio. These three add an /audio/<sn> endpoint that forwards the camera's live AAC-LC
+# audio over a SECOND consumer on the same shared live source as /stream (one P2P pull, many consumers — a
+# battery doorbell is not woken a second time), plus a second go2rtc source that transcodes it to Opus and
+# merges it with the video track. server.mjs + go2rtc-config.mjs are full-file overrides of the pinned bridge
+# 0.7.2 (stock apart from the /audio route and the extra go2rtc source); keep them in sync if BUILD_FROM moves.
+COPY bridge-overrides/server.mjs /app/server.mjs
+COPY bridge-overrides/go2rtc-config.mjs /app/go2rtc-config.mjs
+COPY bridge-overrides/src/audio-route.mjs /app/src/audio-route.mjs
+
 COPY run.sh /run.sh
 RUN chmod +x /run.sh
 
