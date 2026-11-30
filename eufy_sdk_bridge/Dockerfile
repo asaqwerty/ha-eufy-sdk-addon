@@ -25,6 +25,12 @@ RUN cd /app && npm install --no-save --omit=dev --no-audit --no-fund "@mega-yfue
 COPY patch-video-lock.mjs /patch-video-lock.mjs
 RUN node /patch-video-lock.mjs "$(node -e "process.stdout.write(require.resolve('@mega-yfue/eufy-sdk'))")"
 
+# asaqwerty fork: start the T8530's live media through the T8021 (which yields only the AES-128-ECB set-payload
+# key, never the GCM session key the upstream attached start needs). Sends eufy-security-client's clear 1003 int
+# start carrying the RSA modulus; fails the build if an anchor moved, and self-checks the patched frames.
+COPY patch-media-start.mjs /patch-media-start.mjs
+RUN node /patch-media-start.mjs "$(node -e "process.stdout.write(require.resolve('@mega-yfue/eufy-sdk'))")"
+
 COPY run.sh /run.sh
 RUN chmod +x /run.sh
 

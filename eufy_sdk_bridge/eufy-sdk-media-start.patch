@@ -1,0 +1,201 @@
+diff --git a/src/transport/p2p/command-router.ts b/src/transport/p2p/command-router.ts
+index 8f02246..8fdc70e 100644
+--- a/src/transport/p2p/command-router.ts
++++ b/src/transport/p2p/command-router.ts
+@@ -1143,6 +1143,10 @@ export class P2PCommandRouter {
+     const { session, parentSn, channel, accountId, homeBaseAttached } = await this.resolveSession(sn, {
+       waitLevel2: "soft",
+       requireLevel2ForAttached: true,
++      // asaqwerty fork: an attached camera's start also goes out on the set-payload (AES-128-ECB) key alone —
++      // see P2PSession.startLiveMedia — so a station that yields only that key (a T8021 bridging a T8530)
++      // can stream instead of failing StationKeyUnavailableError before anything is sent.
++      level2Sender: "set-payload",
+       signal: opts.signal,
+     });
+     const key = `${parentSn}:${channel}`;
+diff --git a/src/transport/p2p/p2p-session.ts b/src/transport/p2p/p2p-session.ts
+index 47b887c..1207dff 100644
+--- a/src/transport/p2p/p2p-session.ts
++++ b/src/transport/p2p/p2p-session.ts
+@@ -66,6 +66,7 @@ import {
+   parseRelayPortAck,
+   parseRelayTo,
+   readNullTerminatedString,
++  stringWithLength,
+ } from "./codec.js";
+ import { commandName, CommandType } from "./commands.js";
+ import { traceLiveStart, type LiveTrace } from "./live-trace.js";
+@@ -1395,6 +1396,16 @@ export class P2PSession extends EventEmitter {
+   ): void {
+     if (homeBaseAttached) {
+       this.tracedDatagramGaps = 0;
++      // asaqwerty fork: a station that yields only the AES-128-ECB set-payload key (an RSA cipher, e.g. the
++      // T8021 Wi-Fi bridge, gateway info v1) never gets the AES-256-GCM key the 1350 start needs. Start it the
++      // way eufy-security-client starts a T8530 (isLockWifiVideo): the direct CMD_START_REALTIME_MEDIA int
++      // command, in the clear, value = channel, strValue = the RSA modulus each keyframe's media key is wrapped
++      // with (unwrapped by decodeVideoFrame).
++      if (!this.level2Key && this.level2EcbKey) {
++        this.trace({ phase: "media-command", topology: "attached", action: "start", level2: false, key: "rsa" });
++        this.sendAttachedStartRsaOnly(channel);
++        return;
++      }
+       const key = this.connectAddress && this.level2Key ? this.attachedStartKey(channel) : undefined;
+       this.trace({
+         phase: "media-command",
+@@ -1549,6 +1560,30 @@ export class P2PSession extends EventEmitter {
+     this.send(this.connectAddress, RequestMessageType.DATA, data);
+   }
+ 
++  /**
++   * asaqwerty fork: an attached camera's media start on a station holding only the AES-128-ECB set-payload key.
++   *
++   * The direct `CMD_START_REALTIME_MEDIA` (1003) int command eufy-security-client sends a Wi-Fi video lock
++   * (T8530) and older stations: body `u32 LE channel ‖ RSA modulus hex in 128-byte chunks`, header bytes
++   * `[01 00]`, signCode 0 — 1003 is not among the commands that client encrypts. The camera wraps each
++   * keyframe's AES media key for that modulus, so the stream decodes without any session key.
++   */
++  private sendAttachedStartRsaOnly(channel: number): void {
++    if (!this.connectAddress) {
++      this.trace({ phase: "media-command-unsent", reason: "address" });
++      return;
++    }
++    const value = Buffer.allocUnsafe(4);
++    value.writeUInt32LE(channel >>> 0, 0);
++    const body = Buffer.concat([value, stringWithLength(this.rsaModulus())]);
++    const data = Buffer.concat([
++      buildCommandHeader(this.seqNumber, CMD_START_REALTIME_MEDIA),
++      buildRawCommandPayload(body, channel, 0),
++    ]);
++    this.seqNumber = (this.seqNumber + 1) & 0xffff;
++    this.send(this.connectAddress, RequestMessageType.DATA, data);
++  }
++
+   /**
+    * Whether this session's own-session start and stop go in the clear: its `CMD_GATEWAYINFO` reply named
+    * `cipher_id` 0.
+@@ -1825,6 +1860,15 @@ export class P2PSession extends EventEmitter {
+       this.sendRawLevel2Bytes(body, channel, CMD_STOP_REALTIME_MEDIA, 8);
+     } else if (this.level2Key) {
+       this.sendMediaPayloadLevel2(CMD_STOP_REALTIME_MEDIA, channel, accountId, {});
++    } else if (homeBaseAttached && this.level2EcbKey && this.connectAddress) {
++      // asaqwerty fork: the stop twin of sendAttachedStartRsaOnly — the int command (value = channel) sealed
++      // AES-128-ECB under the set-payload key, encryption type 2, as eufy-security-client sends it.
++      const data = Buffer.concat([
++        buildCommandHeader(this.seqNumber, CMD_STOP_REALTIME_MEDIA),
++        buildRawCommandPayload(encryptP2PData(paddingP2PData(body), this.level2EcbKey), channel, 2),
++      ]);
++      this.seqNumber = (this.seqNumber + 1) & 0xffff;
++      this.send(this.connectAddress, RequestMessageType.DATA, data);
+     } else if (!homeBaseAttached && (this.sendsInTheClear() || this.refusedLevel2) && this.connectAddress) {
+       const magic: [number, number] = this.sendsInTheClear() ? this.nextClearCommandBytes() : [0x01, 0x00];
+       const data = Buffer.concat([
+diff --git a/src/transport/p2p/__tests__/attached-media-ecb-only.spec.ts b/src/transport/p2p/__tests__/attached-media-ecb-only.spec.ts
+new file mode 100644
+index 0000000..1cf1f20
+--- /dev/null
++++ b/src/transport/p2p/__tests__/attached-media-ecb-only.spec.ts
+@@ -0,0 +1,104 @@
++import { describe, expect, it, vi } from "vitest";
++import { P2PSession } from "../p2p-session.js";
++import { LIVE_TRACE_MESSAGE } from "../live-trace.js";
++import { decryptP2PData, parseDataFrameHeader } from "../codec.js";
++
++/**
++ * asaqwerty fork: an attached camera on a station that yields only the AES-128-ECB set-payload key.
++ *
++ * A T8021 Wi-Fi bridge answers CMD_GATEWAYINFO at header version 1 (RSA), so the session derives the 16-byte
++ * set-payload key and never the AES-256-GCM key the 1350 media start needs. The start then goes out as
++ * eufy-security-client sends it for a T8530: the direct 1003 int command in the clear, carrying the RSA modulus.
++ */
++const STATION_SN = "T8021P0000000000";
++const P2P_DID = "XXXXXXX-000000-XXXXX";
++const ECB_KEY = Buffer.alloc(16, 9);
++
++function ecbOnlySession(opts: { ecb?: boolean; gcm?: boolean } = { ecb: true }) {
++  const debug = vi.fn();
++  const session = new P2PSession({
++    stationSn: STATION_SN,
++    p2pDid: P2P_DID,
++    logger: { debug, info: vi.fn(), warn: vi.fn(), error: vi.fn() },
++  });
++  const internals = session as unknown as {
++    connectAddress?: { address: string; port: number };
++    level2Key?: Buffer;
++    level2EcbKey?: Buffer;
++    send: (...args: unknown[]) => void;
++  };
++  internals.connectAddress = { address: "203.0.113.1", port: 32100 };
++  if (opts.ecb) internals.level2EcbKey = ECB_KEY;
++  if (opts.gcm) internals.level2Key = Buffer.alloc(32, 7);
++  const sent: Buffer[] = [];
++  internals.send = (...args: unknown[]) => sent.push(args[2] as Buffer);
++  const frame = (i: number) => {
++    const data = sent[i]!;
++    const header = parseDataFrameHeader(data.subarray(4));
++    return { header, body: data.subarray(20, 20 + header.bytesToRead), magic: [data[14], data[15]] };
++  };
++  const traces = () => debug.mock.calls.filter(([m]) => m === LIVE_TRACE_MESSAGE).map(([, t]) => t);
++  return { session, sent, frame, traces };
++}
++
++describe("an attached media start on a set-payload-key-only station", () => {
++  it("sends the direct 1003 int command in the clear: channel, then the RSA modulus", () => {
++    const { session, sent, frame } = ecbOnlySession();
++
++    session.startLiveMedia(3, "account", true);
++
++    expect(sent).toHaveLength(1);
++    const { header, body, magic } = frame(0);
++    expect(header).toMatchObject({ commandId: 1003, channel: 3, signCode: 0 });
++    expect(magic).toEqual([0x01, 0x00]);
++    expect(body.readUInt32LE(0)).toBe(3);
++    const modulus = body.subarray(4).toString("latin1");
++    expect(body.length).toBe(4 + 256);
++    expect(modulus).toMatch(/^[0-9a-f]{256}$/);
++  });
++
++  it("traces the start as sent, not unsent", () => {
++    const { session, traces } = ecbOnlySession();
++
++    session.startLiveMedia(3, "account", true);
++
++    const phases = traces().map((t) => (t as { phase: string }).phase);
++    expect(phases).toContain("media-command");
++    expect(phases).not.toContain("media-command-unsent");
++  });
++
++  it("offers the modulus whose private key decodes the keyframes", () => {
++    const { session, frame } = ecbOnlySession();
++    session.startLiveMedia(0, "account", true);
++    const internals = session as unknown as { rsaModulusHex?: string; rsaPrivateKey?: unknown };
++    expect(frame(0).body.subarray(4).toString("latin1")).toBe(internals.rsaModulusHex);
++    expect(internals.rsaPrivateKey).toBeDefined();
++  });
++
++  it("stops with the 1004 int command sealed under the set-payload key, encryption type 2", () => {
++    const { session, sent, frame } = ecbOnlySession();
++
++    session.stopLiveMedia(3, "account", true);
++
++    expect(sent).toHaveLength(1);
++    const { header, body } = frame(0);
++    expect(header).toMatchObject({ commandId: 1004, channel: 3, signCode: 2 });
++    expect(decryptP2PData(body, ECB_KEY).readUInt32LE(0)).toBe(3);
++  });
++
++  it("keeps the level-2 1350 start when the AES-256-GCM key is held", () => {
++    const { session, frame } = ecbOnlySession({ ecb: true, gcm: true });
++
++    session.startLiveMedia(2, "account", true);
++
++    expect(frame(0).header).toMatchObject({ commandId: 1350, signCode: 8 });
++  });
++
++  it("still sends nothing without either key", () => {
++    const { session, sent } = ecbOnlySession({});
++
++    session.startLiveMedia(2, "account", true);
++
++    expect(sent).toEqual([]);
++  });
++});
