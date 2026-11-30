@@ -56,6 +56,25 @@ level-2 1350/cmd-1003 envelope needing the AES-256-GCM key the T8021 never gives
 Verified: raw `/stream` serves decodable Annex-B (a clean frame of the porch), and go2rtc's RTSP output plays
 H.264 High at 15 fps (180 frames / 12 s). `[t8021-media]` log lines trace each start/stop and codec change.
 
+## Live audio through the T8021 (branch `audio/level1`, add-on 0.8.3-audio1, verified live)
+
+Once the clear-1003 start makes the media session open without the GCM key, the SDK's decoded **audio** comes with
+it — the stock bridge just never forwarded it (`#video=copy` only). Three small pieces add it:
+
+7. **`/audio/<sn>` endpoint** (`bridge-overrides/src/audio-route.mjs`). Opens a SECOND consumer on the **same**
+   shared live source as `/stream` (one P2P pull, many consumers — a battery doorbell is not woken a second
+   time) and forwards each `aac-lc` frame as an `audio/aac` elementary stream. `aac-eld` / `g711a` are logged,
+   not yet forwarded (no device here needs them).
+8. **Route wiring** (`bridge-overrides/server.mjs`, a full-file override of the pinned bridge 0.7.2 — stock
+   apart from sending `/audio/<sn>` to the handler above).
+9. **Second go2rtc source** (`bridge-overrides/go2rtc-config.mjs`, likewise stock apart from the extra line):
+   `ffmpeg:…/audio/<sn>#audio=opus`, which go2rtc merges with the video track and transcodes to Opus for WebRTC.
+
+Composes with the single-codec `/stream` gate: when `/stream` ends on a codec switch it stops only its own
+consumer, so the shared pull and the audio consumer survive. Verified live: the T8530 sends **AAC-LC**
+(`[audio] … first audio frame codec=aac-lc`), ~20 KB in 12 s, and go2rtc's RTSP output HA reads carries two
+tracks — `h264` video + `opus` audio.
+
 ## What it does NOT change
 
 - **Live lock status.** Reading the T8530's state needs the full session key (sender `"every"`), which the
@@ -71,8 +90,8 @@ H.264 High at 15 fps (180 frames / 12 s). `[t8021-media]` log lines trace each s
   lock/unlock of the real door before trusting it in automations.
 - The signed-in account must carry the lock's **admin identity** (`admin_user_id` / `short_user_id` /
   account name) and be able to fetch the station cipher key from the cloud.
-- **Audio**: the bridge still drops it (upstream #198); the media start that blocked `audio/wip-session-key` now works, so that branch can be revisited; the **doorbell-ring** binding for the
-  T8530 is unconfirmed.
+- **Audio** now works (AAC-LC → Opus; see the live-audio section). The **doorbell-ring** binding for the
+  T8530 is still unconfirmed.
 
 ## Install
 
