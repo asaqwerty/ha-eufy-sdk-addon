@@ -1,8 +1,15 @@
 diff --git a/src/model/capabilities/__tests__/video-lock.spec.ts b/src/model/capabilities/__tests__/video-lock.spec.ts
-index 2c64bac..6cb6f65 100644
+index 2c64bac..b13eb85 100644
 --- a/src/model/capabilities/__tests__/video-lock.spec.ts
 +++ b/src/model/capabilities/__tests__/video-lock.spec.ts
-@@ -45,15 +45,30 @@ describe("native video lock", () => {
+@@ -39,21 +39,38 @@ describe("native video lock", () => {
+       {
+         kind: "set-payload",
+         cmd: 1961,
++        level2Sender: "set-payload",
+         channel: ctx.channel,
+         mValue3: 0,
+         payload: { shortUserId: "0001", slOperation: operation, userId: ctx.adminUserId, userName: ctx.accountName },
        },
      ]);
    });
@@ -33,6 +40,7 @@ index 2c64bac..6cb6f65 100644
 +        {
 +          kind: "set-payload",
 +          cmd: 1961,
++          level2Sender: "set-payload",
 +          channel: ctx.channel,
 +          mValue3: 0,
 +          payload: { shortUserId: "0001", slOperation: 1, userId: ctx.adminUserId, userName: ctx.accountName },
@@ -42,10 +50,22 @@ index 2c64bac..6cb6f65 100644
    );
    it("refuses missing accountName before sending", async () => {
 diff --git a/src/model/capabilities/lock.ts b/src/model/capabilities/lock.ts
-index 6bb3e76..d23ff88 100644
+index 6bb3e76..ff6f052 100644
 --- a/src/model/capabilities/lock.ts
 +++ b/src/model/capabilities/lock.ts
-@@ -143,7 +143,10 @@ const overP2p = (ctx: AvailabilityContext): boolean =>
+@@ -91,6 +91,11 @@ function actuate(engage: boolean, ctx: CommandContext, sink: CommandSink): Promi
+     return sink.dispatch({
+       kind: "set-payload",
+       cmd: VIDEO_LOCK_CMD.ACTUATE,
++      // asaqwerty fork: route under the set-payload (AES-128-ECB) key, which is all a T8021 Wi-Fi bridge
++      // yields (level2-set-payload-only, cipher_id 38). Without this the dispatch defaults to sender
++      // "every" = the full session key, which a T8021-bridged T8530 never provides, so actuation fails
++      // even once un-gated. Matches the Eufy app, which sends this frame under the same key.
++      level2Sender: "set-payload",
+       channel: ctx.channel,
+       mValue3: 0,
+       payload: {
+@@ -143,7 +148,10 @@ const overP2p = (ctx: AvailabilityContext): boolean =>
   */
  function actuationAvailable(ctx: CommandContext, engage: boolean): boolean {
    if (isSmartDrop(ctx)) return !engage && ctx.stationSerial === undefined;

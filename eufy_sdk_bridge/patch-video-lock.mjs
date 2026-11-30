@@ -38,29 +38,51 @@ const LOCK_GATE_REPLACE = '!isVideoSmartLock(ctx) || ctx.stationSerial !== void 
 // absent in SDK 0.5.0 (added later), so we don't require it to exist — only that our edit never changes it.
 const CAMERA_GATE_KEEP = 'isVideoSmartLock(ctx) && ctx.stationSerial?.startsWith("T8030") === true';
 
+// EDIT 2 — route the T8530 video-lock actuation under the "set-payload" key.
+//
+// The T8530 actuate dispatches a `set-payload` frame but passes no `level2Sender`, so the SDK defaults to
+// requiring the FULL level-2 session key (sender "every"). A T8530 bridged by a T8021 only ever yields the
+// AES-128-ECB *set-payload* key (`level2-set-payload-only`, cipher_id 38 — needs SDK >= 0.6.0 to derive),
+// never the full key, so the actuation fails with "no key" even once un-gated. Naming the set-payload sender
+// makes it use the key the T8021 actually provides — exactly what the Eufy app does. (Live status reads use
+// sender "every" and still can't run through a T8021: actuation works, a live status read does not.)
+const ACTUATE_FIND = "cmd: VIDEO_LOCK_CMD.ACTUATE,";
+const ACTUATE_REPLACE = 'cmd: VIDEO_LOCK_CMD.ACTUATE, level2Sender: "set-payload",';
+
 const src = readFileSync(path, "utf8");
 const count = (hay, needle) => hay.split(needle).length - 1;
 
-const alreadyPatched = count(src, LOCK_GATE_REPLACE);
-const lockHits = count(src, LOCK_GATE_FIND);
+const gateDone = count(src, LOCK_GATE_REPLACE);
+const gateHits = count(src, LOCK_GATE_FIND);
 const cameraBefore = count(src, CAMERA_GATE_KEEP);
+const senderDone = count(src, ACTUATE_REPLACE);
+const actuateHits = count(src, ACTUATE_FIND) - senderDone; // the replaced form still contains the FIND text
 
-if (lockHits === 0 && alreadyPatched >= 1) {
-  console.log(`[patch-video-lock] already patched (${alreadyPatched}×) — nothing to do.`);
+if (gateHits === 0 && gateDone >= 1 && actuateHits === 0 && senderDone >= 1) {
+  console.log(`[patch-video-lock] already patched (gate + set-payload sender) — nothing to do.`);
   process.exit(0);
 }
 
-if (lockHits !== 1) {
+// Edit 1: the HomeBase-3-only actuation gate.
+if (gateHits !== 1) {
   console.error(
-    `[patch-video-lock] REFUSING: expected the lock actuation gate exactly once, found ${lockHits}. ` +
+    `[patch-video-lock] REFUSING: expected the lock actuation gate exactly once, found ${gateHits}. ` +
       `The SDK layout changed; re-verify the gate before patching. File: ${path}`,
   );
   process.exit(1);
 }
+// Edit 2: the actuate dispatch (must occur exactly once, not yet patched).
+if (actuateHits !== 1) {
+  console.error(
+    `[patch-video-lock] REFUSING: expected the video-lock actuate dispatch exactly once, found ${actuateHits}. ` +
+      `The SDK layout changed; re-verify before patching. File: ${path}`,
+  );
+  process.exit(1);
+}
 
-const out = src.replace(LOCK_GATE_FIND, LOCK_GATE_REPLACE);
+const out = src.replace(LOCK_GATE_FIND, LOCK_GATE_REPLACE).replace(ACTUATE_FIND, ACTUATE_REPLACE);
 
-// The camera recording-download gate must be byte-for-byte unchanged by our edit.
+// The camera recording-download gate must be byte-for-byte unchanged by our edits.
 if (count(out, CAMERA_GATE_KEEP) !== cameraBefore) {
   console.error(`[patch-video-lock] REFUSING: the edit altered the camera recording-download gate. File: ${path}`);
   process.exit(1);
@@ -68,6 +90,6 @@ if (count(out, CAMERA_GATE_KEEP) !== cameraBefore) {
 
 writeFileSync(path, out);
 console.log(
-  `[patch-video-lock] OK — T8530 actuation un-gated from HomeBase-3-only ` +
+  `[patch-video-lock] OK — T8530 actuation un-gated from HomeBase-3-only and routed under the set-payload key ` +
     `(camera recording gate: ${cameraBefore === 0 ? "absent in this SDK" : "left intact"}): ${path}`,
 );

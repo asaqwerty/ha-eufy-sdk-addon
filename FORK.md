@@ -1,72 +1,69 @@
 # asaqwerty fork of ha-eufy-sdk-addon
 
-A minimal derivative of [mega-yfue/ha-eufy-sdk-addon](https://github.com/mega-yfue/ha-eufy-sdk-addon).
-It rides the upstream bridge image and changes exactly one thing.
+A minimal derivative of [mega-yfue/ha-eufy-sdk-addon](https://github.com/mega-yfue/ha-eufy-sdk-addon) that
+makes a **T8530 Video Smart Lock controllable through a T8021 Wi-Fi bridge** (no HomeBase 3). It rides the
+upstream bridge image and changes only the lock path.
 
-## What it changes and why
+## The problem
 
-Upstream `eufy-sdk` exposes `lock()` / `unlock()` on a **T8530 Video Smart Lock** (device type 55) only
-when it is attached to a **HomeBase 3** (station serial starting `T8030`). A T8530 bridged by a **T8021
-Wi-Fi bridge** is therefore read-only in Home Assistant — status, battery and live view work, but the lock
-cannot be driven.
+Upstream exposes `lock()`/`unlock()` on a T8530 only when it is attached to a HomeBase 3, so a T8530
+bridged by a T8021 Wi-Fi bridge is read-only. Lifting that gate alone isn't enough: the actuation then
+fails with "no key." Investigation on real hardware found why, and what the three needed pieces are.
 
-Static analysis of the Eufy Security app (6.1.40, `com.oceanwing.battery.cam`, bundle
-`RN_ANDROID_SEC_SETTING`) shows the app's own `startOnOffLock` builds the actuate payload from just the
-operation and a protocol channel and sends it — **with no station-type check**. The HomeBase-3 gate is a
-conservative choice by the SDK authors (who verified only on a HomeBase 3), not a hardware requirement.
+## What it changes (all verified live on a T8530 + T8021, no HomeBase)
 
-The fork lifts that gate so a T8530 actuates through **any** station it is bridged by (including the T8021),
-while a truly station-less video lock stays withheld.
+1. **eufy-sdk overlaid to 0.6.0.** The bridge pins eufy-sdk 0.5.0, whose level-2 key negotiation does not
+   pick the cipher key by the gateway-info header version. It therefore fails to derive the T8021's
+   `cipher_id 38` key — the live trace is `level2-unavailable` / `derivation-failed`. v0.6.0 added exactly
+   that fix (#650), and the T8021 then hands over its **set-payload key** (`level2-set-payload-only`). The
+   add-on overlays 0.6.0 into the bridge image at build time.
 
-```
-# src/model/capabilities/lock.ts — actuationAvailable()
-- return !isVideoSmartLock(ctx) || ctx.stationSerial?.startsWith("T8030") === true;
-+ return !isVideoSmartLock(ctx) || ctx.stationSerial !== undefined;
-```
+2. **Actuation routed under the set-payload key.** The T8530 actuate sends a `set-payload` frame but, by
+   default, under sender `"every"` = the full AES-256-GCM session key. A T8021 only ever yields the
+   AES-128-ECB **set-payload** key, never the full one, so the default fails. The fork sends it with
+   `level2Sender: "set-payload"` — the key the T8021 provides, and the key the Eufy app uses for this frame.
 
-The exact source change and the updated unit tests are preserved in
-[`eufy_sdk_bridge/eufy-sdk-source-change.patch`](./eufy_sdk_bridge/eufy-sdk-source-change.patch). The full
-upstream SDK suite (4872 tests) passes with it applied.
+3. **HomeBase-3 gate lifted** so lock/unlock appear on a non-HomeBase station:
+   ```
+   - return !isVideoSmartLock(ctx) || ctx.stationSerial?.startsWith("T8030") === true;
+   + return !isVideoSmartLock(ctx) || ctx.stationSerial !== undefined;
+   ```
+
+Edits 2 and 3 are in `eufy_sdk_bridge/eufy-sdk-source-change.patch` (the full upstream SDK suite, 4872
+tests, passes with them). At image-build time they are applied to the bundled SDK by
+`eufy_sdk_bridge/patch-video-lock.mjs`, which **fails the build** if either target has moved — the fix can
+never be silently lost on an upstream bump.
 
 ## What it does NOT change
 
-- **Recording download** keeps its HomeBase-3 gate — a T8530's recordings really do live on the station, so
-  that gate is correct. The patch touches only the actuation gate and fails the build if the recording gate
-  has moved.
-- The **bridge** and the **`eufy_sdk` HACS integration** are unchanged; use them from upstream. The lock and
-  unlock entities appear automatically once the SDK surface exposes them.
-
-## How the change is applied
-
-The add-on no longer pulls a prebuilt image. Supervisor **builds it locally** from its Dockerfile, which is
-`FROM` the upstream bridge image and then runs
-[`eufy_sdk_bridge/patch-video-lock.mjs`](./eufy_sdk_bridge/patch-video-lock.mjs) against the bundled SDK.
-The patch is strict: if the upstream gate expression is not found exactly once, or the recording gate it
-must not touch has moved, it **fails the image build** — the fix can never be silently lost on an upstream
-bump. The compiled forms it targets are identical in eufy-sdk v0.5.0 (the version the bridge pins) and
-v0.6.0.
+- **Live lock status.** Reading the T8530's state needs the full session key (sender `"every"`), which the
+  T8021 does not give. So the lock **controls**, but its live state may read as unknown. (This matches the
+  stock integration, whose T8530 lock is status-only; here it is the reverse — control without live status.)
+- **Recording download** keeps its HomeBase-3 gate (a T8530's recordings live on the station). The patch
+  verifies that gate is untouched.
+- The **bridge** and the **`eufy_sdk` HACS integration** are otherwise upstream.
 
 ## Caveats (read before relying on it)
 
-- **Actuation resolves after sending, not on confirmed movement.** Confirm with one supervised physical
+- **Actuation resolves after sending, not on confirmed movement.** Confirm with a supervised physical
   lock/unlock of the real door before trusting it in automations.
 - The signed-in account must carry the lock's **admin identity** (`admin_user_id` / `short_user_id` /
-  account name). A shared/guest account may not; verify on the account you use.
-- **Audio** is still absent in the live stream (upstream issue #198), and the **T8530 doorbell-ring** binding
-  was not confirmed from the app bundle — treat ring as unverified until seen live.
+  account name) and be able to fetch the station cipher key from the cloud.
+- **Audio** is still absent in the live stream (upstream issue #198); the **doorbell-ring** binding for the
+  T8530 is unconfirmed.
 
-## Install (when ready)
+## Install
 
-1. Home Assistant → Settings → Add-ons → Add-on Store → ⋮ → Repositories → add
+1. HA → Settings → Add-ons → Add-on Store → ⋮ → Repositories → add
    `https://github.com/asaqwerty/ha-eufy-sdk-addon`.
-2. Install **eufy-sdk bridge (T8530 lock fork)**. It builds on the device (amd64/aarch64); first build pulls
-   the upstream bridge image.
-3. Install the `eufy_sdk` integration from upstream via HACS and point it at the bridge.
+2. Install **eufy-sdk bridge (T8530 lock fork)** (builds on the device; first build pulls the upstream
+   bridge image and overlays eufy-sdk 0.6.0).
+3. Install the `eufy_sdk` integration from upstream and point it at the bridge.
 
-Use a **dedicated Eufy account** with the devices shared to it — Eufy allows one active login per account.
+Use a dedicated Eufy account with the devices shared to it (Eufy allows one active login per account).
 
 ## Tracking upstream
 
-`main` tracks `upstream/main`. The change lives on branch
-`feat/t8530-actuation-through-any-station`. To take upstream bridge updates, bump the `BUILD_FROM` /
-`build.yaml` tag; the patch re-applies on the next local build, or fails loudly if the gate moved.
+`main` carries the change; the clean lock-gate-only variant is tagged on branch
+`feat/t8530-actuation-through-any-station`. To take upstream bridge updates, bump the `BUILD_FROM` tag;
+the SDK overlay and patch re-apply on the next local build, or fail loudly if a target moved.

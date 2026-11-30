@@ -1,17 +1,22 @@
 # Changelog
 
-## 0.8.2-t8530lock1 (asaqwerty fork)
+## 0.8.2-t8530lock2 (asaqwerty fork)
 
-- **T8530 Video Smart Lock can now be locked/unlocked when bridged by a T8021 Wi-Fi bridge**, not only when
-  attached to a HomeBase 3. Upstream eufy-sdk gates the actuate frame to stations whose serial starts
-  `T8030`; the Eufy app sends it with no such check (confirmed in the 6.1.40 app bundle). The add-on now
-  builds locally and patches the bundled SDK's `actuationAvailable` gate at image-build time (see
-  `patch-video-lock.mjs` and `eufy-sdk-source-change.patch`). The camera recording-download gate keeps its
-  HomeBase-3 check — a T8530's recordings really do live on the station.
-- Caveat: actuation resolves after SENDING, not on confirmed movement. Confirm with one supervised physical
-  lock/unlock before relying on it. Requires the signed-in account to carry admin identity for the lock.
-- Packaging: `image:` removed (Supervisor builds locally from the Dockerfile `FROM` the upstream bridge
-  image); the unpatched `eufy_sdk_bridge_dev` add-on and the image-publishing workflows were removed.
+- **T8530 Video Smart Lock lock/unlock now works through a T8021 Wi-Fi bridge** (no HomeBase 3). Three
+  parts, all verified live on this hardware:
+  1. **eufy-sdk overlaid to 0.6.0** — 0.5.0 (the bridge's pin) can't derive the T8021's `cipher_id 38`
+     level-2 key (`derivation-failed`); 0.6.0 picks the key by the gateway-info header version (#650) and
+     the T8021 then yields its set-payload key (`level2-set-payload-only`).
+  2. **Actuation routed under the set-payload key** — the T8530 actuate is sent with
+     `level2Sender: "set-payload"`, the AES-128-ECB key the T8021 provides (the default needs the full
+     session key, which a T8021-bridged lock never gives). This is what the Eufy app does.
+  3. **HomeBase-3 gate lifted** so lock/unlock are exposed on a non-HomeBase station.
+  See `patch-video-lock.mjs` (applied to the bundled SDK at build time, fail-loud) and
+  `eufy-sdk-source-change.patch`. The camera recording-download gate keeps its HomeBase-3 check.
+- **Caveat:** actuation resolves after SENDING, not on confirmed movement, and a *live status read* still
+  needs the full session key the T8021 doesn't give — so the lock controls, but its live state may read
+  unknown. Confirm with one supervised physical lock/unlock before relying on it.
+- Packaging unchanged: local build (no `image:`), unpatched dev add-on and image-publish workflows removed.
 
 ## 0.8.2
 
