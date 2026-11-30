@@ -69,10 +69,10 @@ export function readableFromLive(consumer, { preferWaitMs = PREFER_H264_WAIT_MS,
         if (frame.codec !== "h264") {
           waitingSince ??= now();
           if (now() - waitingSince < preferWaitMs) return;
-          if (process.env.BRIDGE_DEBUG)
+          if (process.env.BRIDGE_DEBUG_P2P)
             console.log(`[live-feed] no H.264 keyframe within ${preferWaitMs}ms — streaming ${frame.codec}`);
         } else if (waitingSince !== undefined) {
-          if (process.env.BRIDGE_DEBUG)
+          if (process.env.BRIDGE_DEBUG_P2P)
             console.log(`[live-feed] skipped the opening non-H.264 keyframes — streaming h264`);
         }
         codec = frame.codec;
@@ -80,7 +80,7 @@ export function readableFromLive(consumer, { preferWaitMs = PREFER_H264_WAIT_MS,
         return; // a picture depending on a held-back keyframe
       }
     } else if (frame.keyframe && frame.codec && frame.codec !== codec) {
-      if (process.env.BRIDGE_DEBUG)
+      if (process.env.BRIDGE_DEBUG_P2P)
         console.log(`[live-feed] camera switched ${codec} -> ${frame.codec} mid-stream — ending so the reader reopens`);
       end();
       consumer.stop();

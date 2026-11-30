@@ -55,7 +55,8 @@ level-2 1350/cmd-1003 envelope needing the AES-256-GCM key the T8021 never gives
 
 Verified: raw `/stream` serves decodable Annex-B (a clean frame of the porch), and go2rtc's RTSP output plays
 H.264 High at 15 fps (180 frames / 12 s). `[t8021-media]` / `[live-feed]` log lines trace each start/stop and
-codec change — silent in normal operation, shown only when the add-on's `debug` option is on (`BRIDGE_DEBUG`).
+codec change — silent in normal operation, shown only when the add-on's `debug_p2p` option is on
+(`BRIDGE_DEBUG_P2P`), so they stay quiet even with general `debug` on.
 
 ## Live audio through the T8021 (branch `audio/level1`, add-on 0.8.3-audio1, verified live)
 

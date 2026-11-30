@@ -60,7 +60,7 @@ if (src.includes(MARK)) {
       `  ]);${ws1}` +
       `  this.seqNumber = this.seqNumber + 1 & 65535;${ws1}` +
       `  this.send(this.connectAddress, RequestMessageType.DATA, data);${ws1}` +
-      `  if (process.env.BRIDGE_DEBUG) console.log(\`[t8021-media] \${this.cfg.stationSn} ch\${channel} start sent (clear 1003 + RSA modulus) t=\${Date.now()}\`);${ws1}` +
+      `  if (process.env.BRIDGE_DEBUG_P2P) console.log(\`[t8021-media] \${this.cfg.stationSn} ch\${channel} start sent (clear 1003 + RSA modulus) t=\${Date.now()}\`);${ws1}` +
       `  return;${ws1}` +
       `}${ws2}const key = this.connectAddress && this.level2Key ? this.attachedStartKey(channel) : void 0;`,
   );
@@ -77,7 +77,7 @@ if (src.includes(MARK)) {
       `]);${ws1}` +
       `this.seqNumber = this.seqNumber + 1 & 65535;${ws1}` +
       `this.send(this.connectAddress, RequestMessageType.DATA, data);${ws1}` +
-      `if (process.env.BRIDGE_DEBUG) console.log(\`[t8021-media] \${this.cfg.stationSn} ch\${channel} stop sent (1004, set-payload key) t=\${Date.now()}\`);${ws2}` +
+      `if (process.env.BRIDGE_DEBUG_P2P) console.log(\`[t8021-media] \${this.cfg.stationSn} ch\${channel} stop sent (1004, set-payload key) t=\${Date.now()}\`);${ws2}` +
       `} else if (!${flag} &&`,
   );
 
@@ -95,7 +95,7 @@ if (src.includes(MARK)) {
     CODEC,
     (m) =>
       `${m} if (this.t8021Codec !== this.lastCodec && this.session.level2EcbKey && !this.session.level2Key) {` +
-      ` const h = f.data; if (process.env.BRIDGE_DEBUG) console.log(\`[t8021-media] \${this.session.cfg?.stationSn} ch\${this.channel} keyframe codec ` +
+      ` const h = f.data; if (process.env.BRIDGE_DEBUG_P2P) console.log(\`[t8021-media] \${this.session.cfg?.stationSn} ch\${this.channel} keyframe codec ` +
       `\${this.t8021Codec ?? "-"} -> \${this.lastCodec}` +
       ` (hdr streamType=\${h.length > 13 ? h[5] : "?"} fps=\${h.length > 13 ? h.readUInt16LE(8) : "?"}` +
       ` \${h.length > 13 ? h.readUInt16LE(10) + "x" + h.readUInt16LE(12) : "?"}) t=\${Date.now()}\`);` +
