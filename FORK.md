@@ -99,11 +99,24 @@ Result: the T8530 now reports the `doorbell` capability, so the integration crea
 own FCM push registration; a live press is the end-to-end confirmation (and note a ring push may be delivered
 to only one registered client, so a legacy `eufy_security` login on the same account can shadow it).
 
-## What it does NOT change
+## Live lock status through the T8021 (add-on 0.8.6-lockstatus1, verified live)
 
-- **Live lock status.** Reading the T8530's state needs the full session key (sender `"every"`), which the
-  T8021 does not give. So the lock **controls**, but its live state may read as unknown. (This matches the
-  stock integration, whose T8530 lock is status-only; here it is the reverse — control without live status.)
+Reading the T8530's state looked like it needed the full AES-256-GCM session key the T8021 never gives, so the
+lock controlled but its state could read wrong — the cloud's last-known value is stale for a T8021-bridged lock
+and the FCM `lockState` push is lossy, so after a bridge restart it came up with the wrong state.
+
+11. **Status read under the set-payload key** (`patch-lock-status.mjs`, fail-loud, offline self-checked). The
+    status query `VIDEO_LOCK_CMD.STATUS` (1955), carried in the `CMD_SET_PAYLOAD` (1350) envelope, is sealed
+    AES-128-ECB under the **set-payload key** — the same key the actuation uses — and the `1351`/`1955` report
+    is decoded with it; no GCM session key is needed (the old `eufy-security-client` likewise decoded status
+    without GCM, via a level-1 ECB key). The SDK now reads status on realtime startup and after every poll, so
+    the state self-heals instead of showing a stale value. Read-only: a refused or timed-out query reports an
+    error and never invents a lock/unlock. See `plans/eufy-lock-status-research.md` in the HA config repo.
+
+Verified live: after a deploy restart the lock self-healed from a stale `unlocked` to the true `locked` with
+no lock event, so the T8530 firmware accepts the explicit ECB status query.
+
+## What it does NOT change
 - **Recording download** keeps its HomeBase-3 gate (a T8530's recordings live on the station). The patch
   verifies that gate is untouched.
 - The **bridge** and the **`eufy_sdk` HACS integration** are otherwise upstream.
